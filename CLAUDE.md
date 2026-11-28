@@ -13,6 +13,8 @@ Derived from [omkarcloud/google-maps-scraper](https://github.com/omkarcloud/goog
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 python -m playwright install firefox chromium
+python -m patchright install chromium
+python -m camoufox fetch
 
 # Run web UI + API server (single port)
 python run.py

@@ -1,0 +1,43 @@
+# Mapo — direct dependencies. Edit this file, then regenerate the pins:
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.14 --upgrade
+
+# Web framework
+fastapi
+uvicorn[standard]
+pydantic
+websockets
+
+# Browser automation + anti-detection
+camoufox[geoip]       # Anti-detection Firefox (default)
+patchright            # Anti-detection Chromium (fallback, ARM-native)
+playwright
+
+# HTTP client
+httpx[http2]
+
+# Scraping + parsing
+lxml
+regex
+Unidecode
+dateutils
+python-jobspy         # Job board aggregator (LinkedIn, Indeed, Glassdoor, Google, ZipRecruiter)
+
+# Config + utils
+PyYAML
+tenacity
+
+# CLI + output
+rich
+openpyxl
+
+# Scheduling + storage
+APScheduler<4         # 4.x is a rewrite with a different API
+aiosqlite
+
+# Optional — install as needed:
+# psycopg2-binary
+# gspread
+# google-auth
+# boto3
+# anthropic
+# openai

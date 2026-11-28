@@ -14,6 +14,7 @@ import re
 import time
 import uuid
 import urllib.parse
+from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 import httpx
@@ -51,7 +52,16 @@ from backend.auth import (
 # FastAPI application
 # ---------------------------------------------------------------------------
 
-app = FastAPI(title="Mapo")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    await startup()
+    try:
+        yield
+    finally:
+        await shutdown()
+
+
+app = FastAPI(title="Mapo", lifespan=_lifespan)
 
 
 # ---------------------------------------------------------------------------
@@ -1136,7 +1146,6 @@ async def run_jobs_pipeline(job_id: str, params: dict):
 # Startup / shutdown
 # ---------------------------------------------------------------------------
 
-@app.on_event("startup")
 async def startup():
     os.makedirs("data", exist_ok=True)
     _init_db()
@@ -1234,7 +1243,6 @@ async def _heartbeat_loop():
         await asyncio.sleep(interval)
 
 
-@app.on_event("shutdown")
 async def shutdown():
     """Clean shutdown — remove the .running flag."""
     try:
