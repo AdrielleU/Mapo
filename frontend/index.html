@@ -770,12 +770,12 @@
       </div>
       <div class="form-row">
         <div>
-          <label for="s-browser">Browser Backend</label>
-          <select id="s-browser">
-            <option value="camoufox" selected>Camoufox (Firefox)</option>
-            <option value="patchright">Patchright (Chromium, ARM-native)</option>
+          <label for="s-engine">Scraping Engine</label>
+          <select id="s-engine">
+            <option value="gosom" selected>gosom (google-maps-scraper)</option>
+            <option value="cloak">CloakBrowser (stealth Chromium)</option>
           </select>
-          <p class="help-text">Camoufox: stealth Firefox with fingerprint spoofing. Patchright: Chromium, ARM-native.</p>
+          <p class="help-text">gosom: fast, maintained Google Maps scraper. CloakBrowser: stealth browser for when gosom gets blocked (needs a CloakBrowser key; the free key runs one browser at a time).</p>
         </div>
         <div>
           <label for="s-concurrency">Concurrency</label>
@@ -1745,25 +1745,25 @@ async function checkHealth() {
    ================================================================ */
 const PRESETS = {
   conservative: {
-    browser: 'patchright',
+    engine: 'gosom',
     concurrency: 2, min_delay: 1.0, max_delay: 4.0, scroll_timeout: 60,
     max_results_per_query: 50, max_cities_per_job: 20, max_total_places: 500,
     max_concurrent_jobs: 1, max_runtime_minutes: 60, warn_threshold: 100,
   },
   balanced: {
-    browser: 'patchright',
+    engine: 'gosom',
     concurrency: 5, min_delay: 0.5, max_delay: 2.0, scroll_timeout: 40,
     max_results_per_query: 500, max_cities_per_job: 50, max_total_places: 5000,
     max_concurrent_jobs: 3, max_runtime_minutes: 120, warn_threshold: 1000,
   },
   aggressive: {
-    browser: 'patchright',
+    engine: 'gosom',
     concurrency: 10, min_delay: 0.2, max_delay: 1.0, scroll_timeout: 30,
     max_results_per_query: 5000, max_cities_per_job: 200, max_total_places: 10000,
     max_concurrent_jobs: 5, max_runtime_minutes: 240, warn_threshold: 2000,
   },
   leadgen: {
-    browser: 'patchright',
+    engine: 'gosom',
     concurrency: 3, min_delay: 1.0, max_delay: 3.0, scroll_timeout: 50,
     max_results_per_query: 200, max_cities_per_job: 30, max_total_places: 1000,
     max_concurrent_jobs: 2, max_runtime_minutes: 90, warn_threshold: 500,
@@ -1930,7 +1930,7 @@ function applyPreset(name) {
   const p = PRESETS[name];
   if (!p) return;
   // Scraping
-  document.getElementById('s-browser').value = p.browser;
+  document.getElementById('s-engine').value = p.engine;
   document.getElementById('s-concurrency').value = p.concurrency;
   document.getElementById('s-min-delay').value = p.min_delay;
   document.getElementById('s-max-delay').value = p.max_delay;
@@ -1956,7 +1956,7 @@ async function loadSettings() {
 
     // Scraping
     const sc = s.scraping || {};
-    if (sc.browser) document.getElementById('s-browser').value = sc.browser;
+    if (sc.engine) document.getElementById('s-engine').value = sc.engine;
     if (sc.concurrency) document.getElementById('s-concurrency').value = sc.concurrency;
     if (sc.min_delay != null) document.getElementById('s-min-delay').value = sc.min_delay;
     if (sc.max_delay != null) document.getElementById('s-max-delay').value = sc.max_delay;
@@ -2036,7 +2036,7 @@ async function saveSettings() {
 
   const settings = {
     scraping: {
-      browser: document.getElementById('s-browser').value,
+      engine: document.getElementById('s-engine').value,
       concurrency: parseInt(document.getElementById('s-concurrency').value) || 5,
       min_delay: parseFloat(document.getElementById('s-min-delay').value) || 0.5,
       max_delay: parseFloat(document.getElementById('s-max-delay').value) || 2.0,

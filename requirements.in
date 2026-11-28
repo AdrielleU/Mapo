@@ -1,5 +1,5 @@
 # Mapo — direct dependencies. Edit this file, then regenerate the pins:
-#   uv pip compile requirements.in -o requirements.txt --python-version 3.14 --upgrade
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.15 --upgrade
 
 # Web framework
 fastapi
@@ -7,10 +7,9 @@ uvicorn[standard]
 pydantic
 websockets
 
-# Browser automation + anti-detection
-camoufox[geoip]       # Anti-detection Firefox (default)
-patchright            # Anti-detection Chromium (fallback, ARM-native)
-playwright
+# Stealth browser for scraping.engine "cloak" (the default engine "gosom" is a
+# Go binary, not a Python package: see GOSOM_VERSION in the Dockerfile)
+cloakbrowser[geoip]
 
 # HTTP client
 httpx[http2]

@@ -19,3 +19,6 @@ db.sqlite3
 !backend/data/
 *.db
 .claude/
+
+# gosom binary from scripts/install_gosom.sh
+/bin/

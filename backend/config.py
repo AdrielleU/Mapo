@@ -109,9 +109,20 @@ class AIConfig:
         )
 
 
+ENGINES = ("gosom", "cloak")
+
+
+def _engine(value) -> str:
+    """A valid engine name; anything else (incl. the old camoufox/patchright
+    `browser` values, which no longer exist) falls back to the default."""
+    return value if value in ENGINES else "gosom"
+
+
 @dataclass
 class ScrapingConfig:
-    browser: str = "camoufox"    # camoufox (CloverLabs Firefox) or patchright (Chromium)
+    engine: str = "gosom"       # gosom (gosom/google-maps-scraper) or cloak (CloakBrowser)
+    gosom_fast_mode: bool = False  # gosom: search results over HTTP, no browser (needs coordinates)
+    gosom_emails: bool = False     # gosom: visit business websites for emails
     concurrency: int = 5        # parallel HTTP requests for place pages
     min_delay: float = 0.5      # minimum human-like delay (seconds)
     max_delay: float = 2.0      # maximum human-like delay (seconds)
@@ -122,7 +133,9 @@ class ScrapingConfig:
     @classmethod
     def from_dict(cls, d: dict) -> "ScrapingConfig":
         return cls(
-            browser=d.get("browser", "camoufox"),
+            engine=_engine(d.get("engine")),
+            gosom_fast_mode=bool(d.get("gosom_fast_mode", False)),
+            gosom_emails=bool(d.get("gosom_emails", False)),
             concurrency=d.get("concurrency", 5),
             min_delay=d.get("min_delay", 0.5),
             max_delay=d.get("max_delay", 2.0),
@@ -303,8 +316,12 @@ def _apply_ui_settings(cfg: MapoConfig, ui: dict) -> MapoConfig:
 
     # Scraping
     s = ui.get("scraping", {})
-    if s.get("browser"):
-        cfg.scraping.browser = s["browser"]
+    if s.get("engine"):
+        cfg.scraping.engine = _engine(s["engine"])
+    if "gosom_fast_mode" in s:
+        cfg.scraping.gosom_fast_mode = bool(s["gosom_fast_mode"])
+    if "gosom_emails" in s:
+        cfg.scraping.gosom_emails = bool(s["gosom_emails"])
     if "concurrency" in s:
         cfg.scraping.concurrency = int(s["concurrency"])
     if "min_delay" in s:

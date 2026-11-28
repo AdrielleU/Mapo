@@ -1,0 +1,50 @@
+# Weekly check for a new release of gosom/google-maps-scraper, mapo's default
+# scraping engine (pinned by GOSOM_VERSION in the Dockerfile). When one is out,
+# opens an issue (or leaves the open one as it is) so the update isn't missed.
+name: gosom upstream
+
+on:
+  schedule:
+    - cron: "0 14 * * 1"   # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare pinned and latest gosom
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if out=$(scripts/check_gosom.sh); then
+            echo "$out"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            { echo "message<<EOF"; echo "$out"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open an issue
+        if: steps.check.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ steps.check.outputs.message }}
+        run: |
+          title="Upstream: new gosom/google-maps-scraper release"
+          if gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number' | grep -q .; then
+            echo "An issue is already open."
+            exit 0
+          fi
+          gh issue create --title "$title" --body "$MESSAGE
+
+          To take it: read the release notes, set GOSOM_VERSION in the Dockerfile, run
+          scripts/install_gosom.sh, the tests (tests/test_gosom.py covers the record format)
+          and a small real search."

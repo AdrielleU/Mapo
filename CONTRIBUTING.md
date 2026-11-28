@@ -8,12 +8,14 @@ Thanks for your interest! Mapo is a self-hosted Google Maps lead generation plat
 git clone https://github.com/AdrielleU/mapo.git
 cd mapo
 
-python3 -m venv venv
+uv venv venv --python 3.15
 source venv/bin/activate
-pip install -r requirements.txt
+uv pip install -r requirements.txt pytest pytest-asyncio
 
-# Install both browser binaries (Patchright and Camoufox)
-python -m playwright install firefox chromium
+# Default engine: the gosom binary, at the version pinned in the Dockerfile
+scripts/install_gosom.sh
+# Engine "cloak" only: a CloakBrowser key (free, by email)
+python -m cloakbrowser login
 
 # Generate the static frontend data file (categories + states)
 python scripts/generate_frontend_data.py
@@ -54,7 +56,7 @@ run.py                          # Entry point: CLI dispatch or FastAPI server
 │   ├── proxy.py                # Proxy rotation manager
 │   ├── cache.py                # Per-place response cache
 │   ├── scrapers/
-│   │   ├── places.py           # Browser launchers + HTTP fetching pipeline
+│   │   ├── places.py           # Engine switch, CloakBrowser launcher + HTTP fetching pipeline
 │   │   ├── extract.py          # Parses Google's APP_INITIALIZATION_STATE / preview endpoint
 │   │   ├── filters.py          # 8 filter criteria + cross-reference dedup helpers
 │   │   ├── reviews.py          # Review API (parallel)
@@ -71,7 +73,7 @@ run.py                          # Entry point: CLI dispatch or FastAPI server
 │   └── generate_frontend_data.py   # Generates frontend/data.js
 ├── mapo.yaml                   # Configuration defaults
 ├── docker-compose.yaml         # Docker deployment
-└── Dockerfile                  # python:3.12-slim + Playwright Firefox + Chromium
+└── Dockerfile                  # gosom built from its release tag + python:3.15-slim
 ```
 
 ## Key Architectural Patterns
@@ -103,13 +105,13 @@ The pipeline order:
 8. Order fields, save to job store
 9. Auto-export to CSV/JSON, fire webhooks
 
-### Browser backends
+### Scraping engines
 
-Two pluggable browsers in `backend/scrapers/places.py`:
-- **`_launch_camoufox()`** — Camoufox (patched Firefox) via `AsyncCamoufox` context manager
-- **`_launch_patchright()`** — Patchright (anti-detection Chromium) via `async_playwright`
+Selected via `config.scraping.engine`:
+- **`gosom`** (default) — `backend/scrapers/gosom.py` runs [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) and converts its JSON records into mapo's place dict (`to_place()`). Telemetry is always off; proxies go in a private temp file. Fast mode (`gosom_fast_mode`) skips the browser and needs coordinates.
+- **`cloak`** — `_launch_cloak()` in `backend/scrapers/places.py` starts [CloakBrowser](https://github.com/CloakHQ/cloakbrowser) to scroll the results, then place pages are fetched over HTTP. Direct place links always use this path.
 
-Both implement the same interface: return `(page, context, _pw, _browser)`. Selected via `config.scraping.browser` ("camoufox" or "patchright").
+gosom is a pinned upstream, not a fork: `GOSOM_VERSION` in the Dockerfile is the only place its version is set. `scripts/check_gosom.sh` says when a new release is out; to take it, read the release notes, bump `GOSOM_VERSION`, run `scripts/install_gosom.sh`, the tests (`tests/test_gosom.py` covers the record format) and a small real search.
 
 ### Frontend (no build step)
 
@@ -141,7 +143,7 @@ python scripts/generate_frontend_data.py
 
 ## Code Style
 
-- Python 3.12+ with type hints where practical
+- Python 3.15 with type hints where practical
 - Use `async`/`await` for I/O-bound operations
 - **Avoid lazy imports inside hot-path functions** — they re-import on every call
 - **Don't block the async event loop** with sync I/O — use `asyncio.to_thread()` if you must
@@ -202,19 +204,19 @@ Open an issue on GitHub with:
 - **What you expected to happen**
 - **What actually happened** (full error message + stack trace if available)
 - **Steps to reproduce** — exact CLI command or API request
-- **Environment** — Python version, OS, Docker vs. native, browser backend (camoufox/patchright)
+- **Environment** — Python version, OS, Docker vs. native, scraping engine (gosom/cloak)
 - **Are you on a residential IP, datacenter VPS, or proxy?** — Google returns different responses to different IP types
 
 For scraping issues specifically, also include:
 - The query you're running
 - Whether the issue happens for all queries or specific ones
-- Output of `python -m pip show camoufox patchright playwright`
+- `bin/google-maps-scraper -version` (or the GOSOM_VERSION in the Dockerfile) and `python -m cloakbrowser info`
 
 ## Common Gotchas
 
-- **Camoufox needs `libgtk-3.so.0`** on Linux — install with `apt install libgtk-3-0` (Debian/Ubuntu) or `dnf install gtk3` (RHEL/Fedora). Alternatively, use Patchright (Chromium) which doesn't need GTK.
+- **CloakBrowser needs a licence key on every launch** — a free key (one browser at a time) takes an email. Set `CLOAKBROWSER_LICENSE_KEY` wherever there's no terminal to ask (Docker, cron).
+- **gosom's fast mode needs coordinates** — it fetches results over HTTP around a point; without `geo_coordinates` use the default browser mode.
 - **Datacenter IPs get different responses** from Google — fields may be incomplete on cloud servers. Use a residential proxy or VPN for full data.
-- **Don't have both `camoufox` and `cloverlabs-camoufox` installed** — they overwrite the same module directory. Pick one.
 - **APScheduler runs in a background thread** — when adding scheduled jobs, the pipeline runs in a fresh asyncio loop via `asyncio.run()`. Don't try to share the FastAPI event loop.
 - **Frontend `data.js` is auto-generated** — don't edit it directly. Edit the source data files in `backend/data/` and regenerate.
 

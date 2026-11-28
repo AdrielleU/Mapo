@@ -1,11 +1,14 @@
 """
 Core Google Maps scraping engine.
 
-Uses a browser+HTTP hybrid approach:
-- Camoufox (anti-detection Firefox) scrolls Google Maps to discover place links
-- Parallel async httpx requests fetch individual place pages
+Two engines (config scraping.engine):
+- "gosom" (default): gosom/google-maps-scraper, a pinned Go binary (gosom.py)
+- "cloak": a browser+HTTP hybrid in this module. CloakBrowser (stealth
+  Chromium) scrolls Google Maps to discover place links, then parallel async
+  httpx requests fetch the individual place pages.
 
-Anti-detection: Camoufox fingerprinting, proxy rotation, behavioral mimicry,
+Anti-detection on "cloak": CloakBrowser's source-level fingerprint patches and
+humanized input, proxy rotation with timezone/locale matched to the proxy,
 hardened aria-label/text-based selectors, randomized delays.
 """
 import asyncio
@@ -343,53 +346,33 @@ def _extract_map_link_from_html(html):
 # Browser launchers (pluggable backends)
 # ---------------------------------------------------------------------------
 
-async def _launch_camoufox(proxy_url):
-    """Launch Camoufox (anti-detection Firefox) via AsyncCamoufox context manager."""
-    from camoufox.async_api import AsyncCamoufox
+async def _launch_cloak(proxy_url):
+    """Launch CloakBrowser (stealth Chromium, Playwright API).
 
-    kwargs = {"headless": config.scraping.headless}
+    Every launch needs a licence key: CLOAKBROWSER_LICENSE_KEY, or one saved
+    with `python -m cloakbrowser login` (a free key allows one browser at a
+    time). geoip=True matches timezone and locale to the proxy's exit IP and
+    hides the real IP from WebRTC; it only applies when a proxy is set.
+    """
+    from cloakbrowser import launch_async
+
+    kwargs = {"headless": config.scraping.headless, "humanize": True}
     if proxy_url:
-        kwargs["proxy"] = {"server": proxy_url}
-
-    # camoufox 135+ returns a Browser from __aenter__ (older versions returned
-    # a BrowserContext directly). Detect via hasattr and create a context when
-    # needed so cookies()/new_page() work regardless of camoufox version.
-    ctx_manager = AsyncCamoufox(**kwargs)
-    result = await ctx_manager.__aenter__()
-    if hasattr(result, "new_context"):
-        context = await result.new_context()
-    else:
-        context = result
+        kwargs.update(proxy=proxy_url, geoip=True)
+    browser = await launch_async(**kwargs)
+    context = await browser.new_context(locale="en-US")
     page = await context.new_page()
-    # Store the context manager so we can __aexit__ it in cleanup
-    return page, context, ctx_manager, None
-
-
-async def _launch_patchright(proxy_url):
-    """Launch Patchright (anti-detection Chromium)."""
-    from patchright.async_api import async_playwright
-
-    pw = await async_playwright().start()
-    browser = await pw.chromium.launch(
-        headless=config.scraping.headless,
-        proxy={"server": proxy_url} if proxy_url else None,
-    )
-    context = await browser.new_context(
-        locale="en-US",
-        timezone_id="America/New_York",
-        user_agent=get_random_ua(),
-    )
-    page = await context.new_page()
-    return page, context, pw, browser
+    return page, context, None, browser
 
 
 async def scrape_places(data, progress_cb=None):
     """
     Main scraping entry point.
 
-    Scrolls Google Maps search results using a stealth browser (CloverLabs
-    Camoufox or Patchright), collects place links, then fetches each place
-    page in parallel via httpx.
+    Engine "gosom" (default) runs gosom/google-maps-scraper (see gosom.py).
+    Engine "cloak" scrolls Google Maps search results in CloakBrowser,
+    collects place links, then fetches each place page in parallel via httpx.
+    Direct place links always use the "cloak" path.
 
     Args:
         data: dict with query, max, lang, geo_coordinates, zoom, links
@@ -403,14 +386,12 @@ async def scrape_places(data, progress_cb=None):
     direct_links = data.get("links")
     start_time = time()
 
+    if config.scraping.engine == "gosom" and not direct_links:
+        from . import gosom
+        return await gosom.scrape_places(data, progress_cb)
+
     proxy_url = proxy_manager.get_proxy() if proxy_manager.enabled else None
-
-    browser_type = config.scraping.browser
-
-    if browser_type == "patchright":
-        page, context, _pw, _browser = await _launch_patchright(proxy_url)
-    else:
-        page, context, _pw, _browser = await _launch_camoufox(proxy_url)
+    page, context, _pw, _browser = await _launch_cloak(proxy_url)
 
     try:
 
@@ -448,28 +429,15 @@ async def scrape_places(data, progress_cb=None):
 
     finally:
         # Clean up browser resources
-        # For Camoufox: _pw is the AsyncCamoufox context manager, _browser is None
-        # For Patchright: _pw is the Playwright instance, _browser is the Browser
-        if _pw and hasattr(_pw, '__aexit__'):
+        try:
+            await context.close()
+        except Exception:
+            pass
+        if _browser:
             try:
-                await _pw.__aexit__(None, None, None)
+                await _browser.close()
             except Exception:
                 pass
-        else:
-            try:
-                await context.close()
-            except Exception:
-                pass
-            if _browser:
-                try:
-                    await _browser.close()
-                except Exception:
-                    pass
-            if _pw:
-                try:
-                    await _pw.stop()
-                except Exception:
-                    pass
 
     # --- Fetch each place page in parallel via httpx ---
     if not discovered_links:

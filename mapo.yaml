@@ -20,8 +20,10 @@
 
 # --- Scraping Tuning ---
 # scraping:
-#   browser: camoufox            # camoufox (Firefox, default) or patchright (Chromium)
-#   concurrency: 5            # parallel HTTP requests for place pages (1-20)
+#   engine: gosom             # gosom (gosom/google-maps-scraper, default) or cloak (CloakBrowser)
+#   gosom_fast_mode: false    # gosom: results over HTTP, no browser; needs coordinates
+#   gosom_emails: false       # gosom: visit business websites for emails
+#   concurrency: 5            # gosom: parallel listings; cloak: parallel HTTP requests (1-20)
 #   min_delay: 0.5            # minimum delay between actions (seconds)
 #   max_delay: 2.0            # maximum delay between actions (seconds)
 #   scroll_timeout: 40        # seconds before declaring scroll stuck

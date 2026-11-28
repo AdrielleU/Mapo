@@ -20,3 +20,5 @@ tests/
 .pytest_cache/
 # Note: top-level data/ doesn't need to be in .dockerignore because the
 # Dockerfile uses explicit COPY commands instead of `COPY . .`
+bin/
+venv.old/

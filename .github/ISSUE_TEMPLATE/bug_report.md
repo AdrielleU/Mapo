@@ -25,7 +25,7 @@ labels: bug
 - **Install method**: (Docker / native Python / venv)
 - **Python version**: `python --version`
 - **Mapo version / commit**: (e.g. `git log -1 --oneline`)
-- **Browser backend**: (camoufox / patchright)
+- **Scraping engine**: (gosom / cloak)
 - **Network**: (home IP / VPS / proxy / VPN)
 
 ## Logs

@@ -4,7 +4,7 @@
 
 Scrape Google Maps business data, enrich with contacts, score with AI, deduplicate against existing leads, and deliver to CSV / JSON / Excel / PostgreSQL / webhooks. One-click via web UI, scriptable via CLI, automatable via REST API + cron schedules.
 
-![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+![Python 3.15](https://img.shields.io/badge/python-3.15-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688)
 ![Docker](https://img.shields.io/badge/Docker-ready-2496ED)
@@ -15,7 +15,7 @@ Scrape Google Maps business data, enrich with contacts, score with AI, deduplica
 ## What you get
 
 ### Scraping
-- **Dual stealth browsers** — Camoufox (Firefox) + Patchright (Chromium, ARM-native). Switch in one click.
+- **Two scraping engines** — [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (default: fast, maintained, browser-free fast mode) and [CloakBrowser](https://github.com/CloakHQ/cloakbrowser) (stealth Chromium) for when Google blocks. Switch in one click.
 - **80+ data fields per business** — name, contacts, hours, address, coordinates, photos, reviews, owner info, attributes, business status
 - **244 countries, 51 US states with cities, 4,011 business categories** — built in, no API needed
 - **Country/state expansion** — auto-generates per-city queries with randomization
@@ -295,16 +295,16 @@ Open **http://localhost:8000**.
 
 > **VPN on macOS:** NordVPN (or any full-tunnel VPN) running on macOS will route Docker traffic through the VPN automatically. If you connect/disconnect the VPN while Docker is running, restart Docker Desktop.
 >
-> **Apple Silicon note:** Camoufox/Firefox runs under Rosetta 2 emulation. It works but is slower than on x86 machines. For heavy scraping, deploy to a Linux VPS instead.
+> **Engine "cloak":** CloakBrowser needs a licence key on every launch. Put `CLOAKBROWSER_LICENSE_KEY` in `.env` (a free key, one browser at a time, takes an email: `python -m cloakbrowser login`). The default engine, gosom, needs no key.
 
 #### Local setup (without Docker)
 
 ```bash
-python3 -m venv venv
+uv venv venv --python 3.15
 source venv/bin/activate
-pip install -r requirements.txt
-python -m playwright install firefox chromium
-python -m camoufox fetch    # downloads stealth Firefox binary (~713 MB, one-time)
+uv pip install -r requirements.txt
+scripts/install_gosom.sh          # gosom binary into ./bin/, the version pinned in the Dockerfile
+python -m cloakbrowser login      # only for engine "cloak"
 python run.py
 ```
 
@@ -921,7 +921,7 @@ run.py                          # Entry point: CLI or web server
 │   ├── webhooks.py             # Webhook delivery (Slack + generic)
 │   ├── scheduler.py            # APScheduler cron jobs
 │   ├── scrapers/
-│   │   ├── places.py           # Camoufox + HTTP scraper (configurable concurrency/delays)
+│   │   ├── places.py           # Engine switch + CloakBrowser/HTTP scraper ("cloak")
 │   │   ├── extract.py          # APP_INITIALIZATION_STATE parser
 │   │   ├── reviews.py          # Review API (40x parallel)
 │   │   ├── filters.py          # 8 filter criteria (rating, phone, closed, category, etc.)
@@ -936,16 +936,16 @@ run.py                          # Entry point: CLI or web server
 │   └── generate_frontend_data.py  # Generates frontend/data.js
 ├── mapo.yaml                   # Configuration defaults
 ├── docker-compose.yaml         # Docker deployment
-└── Dockerfile                  # python:3.12-slim + Playwright Firefox + Chromium + Camoufox
+└── Dockerfile                  # gosom built from its release tag + python:3.15-slim
 ```
 
 ### Scraping Pipeline
 
 1. Query submitted via UI, API, CLI, or scheduler
 2. Server splits into sub-tasks (per query or per city/state)
-3. Stealth browser (Camoufox Firefox or Patchright Chromium) scrolls Google Maps results
-4. Parallel HTTP fetches individual place pages (configurable concurrency)
-5. Parses Google's `APP_INITIALIZATION_STATE` for structured data
+3. Engine "gosom" (default) runs gosom/google-maps-scraper and converts its results; engine "cloak" scrolls Google Maps in CloakBrowser,
+4. then fetches individual place pages over parallel HTTP (configurable concurrency)
+5. and parses Google's `APP_INITIALIZATION_STATE` for structured data
 6. Server-side filters applied (skip closed, min rating, etc.)
 7. Optional: enrichment, detection, reviews, AI scoring
 8. Results deduped, filtered, written to configured outputs
@@ -956,7 +956,8 @@ run.py                          # Entry point: CLI or web server
 
 ## Anti-Detection
 
-- **Dual browser backends** — Camoufox (stealth Firefox with fingerprint spoofing) or Patchright (anti-detection Chromium). Switchable in Settings.
+- **Two engines** — gosom (default) or CloakBrowser (source-level Chromium fingerprint patches, humanized mouse/keyboard, timezone and locale matched to the proxy). Switchable in Settings.
+- **Residential proxies** matter as much as the browser: no browser solves captchas, they only make them less likely.
 - **Proxy rotation** — HTTP/HTTPS/SOCKS5 with round-robin, random, or geo-match
 - **Hardened selectors** — aria-label/role-based with text-content fallbacks
 - **Behavioral mimicry** — configurable randomized delays and jittered timeouts
@@ -1008,4 +1009,4 @@ If you choose to use this tool, consider:
 
 ## Acknowledgments
 
-Derived from [omkarcloud/google-maps-scraper](https://github.com/omkarcloud/google-maps-scraper), rebuilt with a modular architecture using FastAPI, [Camoufox](https://github.com/daijro/camoufox), [Patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright), and asyncio.
+Derived from [omkarcloud/google-maps-scraper](https://github.com/omkarcloud/google-maps-scraper), rebuilt with a modular architecture using FastAPI and asyncio. Scraping engines: [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (MIT) and [CloakBrowser](https://github.com/CloakHQ/cloakbrowser).
