@@ -7,9 +7,8 @@ uvicorn[standard]
 pydantic
 websockets
 
-# Stealth browser for scraping.engine "cloak" (the default engine "gosom" is a
-# Go binary, not a Python package: see GOSOM_VERSION in the Dockerfile)
-cloakbrowser[geoip]
+# Scraping: gosom/google-maps-scraper, a Go binary (not a Python package):
+# see GOSOM_VERSION in the Dockerfile and scripts/install_gosom.sh
 
 # HTTP client
 httpx[http2]

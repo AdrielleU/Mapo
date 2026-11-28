@@ -770,29 +770,17 @@
       </div>
       <div class="form-row">
         <div>
-          <label for="s-engine">Scraping Engine</label>
-          <select id="s-engine">
-            <option value="gosom" selected>gosom (google-maps-scraper)</option>
-            <option value="cloak">CloakBrowser (stealth Chromium)</option>
+          <label for="s-gosom-mode">Search Mode</label>
+          <select id="s-gosom-mode">
+            <option value="browser" selected>Browser (full details)</option>
+            <option value="fast">Fast (no browser)</option>
           </select>
-          <p class="help-text">gosom: fast, maintained Google Maps scraper. CloakBrowser: stealth browser for when gosom gets blocked (needs a CloakBrowser key; the free key runs one browser at a time).</p>
+          <p class="help-text">Browser opens every listing for full details and reviews. Fast fetches results over HTTP: quicker, fewer fields, and only for searches with coordinates (others use Browser).</p>
         </div>
         <div>
           <label for="s-concurrency">Concurrency</label>
           <input type="number" id="s-concurrency" min="1" max="20" placeholder="5">
-          <p class="help-text">Parallel HTTP requests (1-20).</p>
-        </div>
-        <div>
-          <label for="s-min-delay">Min Delay (sec)</label>
-          <input type="number" id="s-min-delay" step="0.1" min="0" placeholder="0.5">
-        </div>
-        <div>
-          <label for="s-max-delay">Max Delay (sec)</label>
-          <input type="number" id="s-max-delay" step="0.1" min="0" placeholder="2.0">
-        </div>
-        <div>
-          <label for="s-scroll-timeout">Scroll Timeout (sec)</label>
-          <input type="number" id="s-scroll-timeout" min="10" max="120" placeholder="40">
+          <p class="help-text">Listings scraped in parallel (1-20).</p>
         </div>
       </div>
       <div class="form-row">
@@ -801,6 +789,13 @@
           <div class="toggle-wrap">
             <label class="toggle" for="s-headless"><input type="checkbox" id="s-headless" checked aria-label="Headless mode"><span class="slider"></span></label>
             <label class="toggle-label" for="s-headless">Browser hidden (uncheck to debug)</label>
+          </div>
+        </div>
+        <div>
+          <span class="text-dim text-sm">Website Emails</span>
+          <div class="toggle-wrap">
+            <label class="toggle" for="s-gosom-emails"><input type="checkbox" id="s-gosom-emails" aria-label="Website emails"><span class="slider"></span></label>
+            <label class="toggle-label" for="s-gosom-emails">Visit business websites for emails (slower)</label>
           </div>
         </div>
       </div>
@@ -1745,26 +1740,22 @@ async function checkHealth() {
    ================================================================ */
 const PRESETS = {
   conservative: {
-    engine: 'gosom',
-    concurrency: 2, min_delay: 1.0, max_delay: 4.0, scroll_timeout: 60,
+    concurrency: 2,
     max_results_per_query: 50, max_cities_per_job: 20, max_total_places: 500,
     max_concurrent_jobs: 1, max_runtime_minutes: 60, warn_threshold: 100,
   },
   balanced: {
-    engine: 'gosom',
-    concurrency: 5, min_delay: 0.5, max_delay: 2.0, scroll_timeout: 40,
+    concurrency: 5,
     max_results_per_query: 500, max_cities_per_job: 50, max_total_places: 5000,
     max_concurrent_jobs: 3, max_runtime_minutes: 120, warn_threshold: 1000,
   },
   aggressive: {
-    engine: 'gosom',
-    concurrency: 10, min_delay: 0.2, max_delay: 1.0, scroll_timeout: 30,
+    concurrency: 10,
     max_results_per_query: 5000, max_cities_per_job: 200, max_total_places: 10000,
     max_concurrent_jobs: 5, max_runtime_minutes: 240, warn_threshold: 2000,
   },
   leadgen: {
-    engine: 'gosom',
-    concurrency: 3, min_delay: 1.0, max_delay: 3.0, scroll_timeout: 50,
+    concurrency: 3,
     max_results_per_query: 200, max_cities_per_job: 30, max_total_places: 1000,
     max_concurrent_jobs: 2, max_runtime_minutes: 90, warn_threshold: 500,
   },
@@ -1930,11 +1921,7 @@ function applyPreset(name) {
   const p = PRESETS[name];
   if (!p) return;
   // Scraping
-  document.getElementById('s-engine').value = p.engine;
   document.getElementById('s-concurrency').value = p.concurrency;
-  document.getElementById('s-min-delay').value = p.min_delay;
-  document.getElementById('s-max-delay').value = p.max_delay;
-  document.getElementById('s-scroll-timeout').value = p.scroll_timeout;
   // Limits
   document.getElementById('s-max-results-per-query').value = p.max_results_per_query;
   document.getElementById('s-max-cities-per-job').value = p.max_cities_per_job;
@@ -1956,12 +1943,10 @@ async function loadSettings() {
 
     // Scraping
     const sc = s.scraping || {};
-    if (sc.engine) document.getElementById('s-engine').value = sc.engine;
+    document.getElementById('s-gosom-mode').value = sc.gosom_fast_mode ? 'fast' : 'browser';
     if (sc.concurrency) document.getElementById('s-concurrency').value = sc.concurrency;
-    if (sc.min_delay != null) document.getElementById('s-min-delay').value = sc.min_delay;
-    if (sc.max_delay != null) document.getElementById('s-max-delay').value = sc.max_delay;
-    if (sc.scroll_timeout) document.getElementById('s-scroll-timeout').value = sc.scroll_timeout;
     document.getElementById('s-headless').checked = sc.headless !== false;
+    document.getElementById('s-gosom-emails').checked = sc.gosom_emails === true;
 
     // Proxy
     const p = s.proxy || {};
@@ -2036,12 +2021,10 @@ async function saveSettings() {
 
   const settings = {
     scraping: {
-      engine: document.getElementById('s-engine').value,
+      gosom_fast_mode: document.getElementById('s-gosom-mode').value === 'fast',
       concurrency: parseInt(document.getElementById('s-concurrency').value) || 5,
-      min_delay: parseFloat(document.getElementById('s-min-delay').value) || 0.5,
-      max_delay: parseFloat(document.getElementById('s-max-delay').value) || 2.0,
-      scroll_timeout: parseInt(document.getElementById('s-scroll-timeout').value) || 40,
       headless: document.getElementById('s-headless').checked,
+      gosom_emails: document.getElementById('s-gosom-emails').checked,
     },
     proxy: {
       urls: proxyUrls,

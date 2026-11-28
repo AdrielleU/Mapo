@@ -12,10 +12,8 @@ uv venv venv --python 3.15
 source venv/bin/activate
 uv pip install -r requirements.txt pytest pytest-asyncio
 
-# Default engine: the gosom binary, at the version pinned in the Dockerfile
+# The scraper: the gosom binary, at the version pinned in the Dockerfile
 scripts/install_gosom.sh
-# Engine "cloak" only: a CloakBrowser key (free, by email)
-python -m cloakbrowser login
 
 # Generate the static frontend data file (categories + states)
 python scripts/generate_frontend_data.py
@@ -56,7 +54,7 @@ run.py                          # Entry point: CLI dispatch or FastAPI server
 │   ├── proxy.py                # Proxy rotation manager
 │   ├── cache.py                # Per-place response cache
 │   ├── scrapers/
-│   │   ├── places.py           # Engine switch, CloakBrowser launcher + HTTP fetching pipeline
+│   │   ├── places.py           # Entry point: hands every search to gosom.py
 │   │   ├── extract.py          # Parses Google's APP_INITIALIZATION_STATE / preview endpoint
 │   │   ├── filters.py          # 8 filter criteria + cross-reference dedup helpers
 │   │   ├── reviews.py          # Review API (parallel)
@@ -96,8 +94,8 @@ All scrape jobs go through `run_pipeline()` in `backend/server.py` — including
 
 The pipeline order:
 1. Build query list (or expand country → cities)
-2. Scroll Google Maps via stealth browser, collect place URLs
-3. Parallel HTTP fetch each place, parse data
+2. gosom searches Google Maps (or opens the given place links) and writes JSON records
+3. Convert each record to mapo's place dict (`gosom.to_place()`)
 4. Apply server-side filters
 5. CSV cross-reference dedup
 6. Trim to `target_new` if set
@@ -105,11 +103,9 @@ The pipeline order:
 8. Order fields, save to job store
 9. Auto-export to CSV/JSON, fire webhooks
 
-### Scraping engines
+### Scraper
 
-Selected via `config.scraping.engine`:
-- **`gosom`** (default) — `backend/scrapers/gosom.py` runs [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) and converts its JSON records into mapo's place dict (`to_place()`). Telemetry is always off; proxies go in a private temp file. Fast mode (`gosom_fast_mode`) skips the browser and needs coordinates.
-- **`cloak`** — `_launch_cloak()` in `backend/scrapers/places.py` starts [CloakBrowser](https://github.com/CloakHQ/cloakbrowser) to scroll the results, then place pages are fetched over HTTP. Direct place links always use this path.
+`backend/scrapers/gosom.py` runs [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (Go, Playwright Chromium) and converts its JSON records into mapo's place dict (`to_place()`). Searches and direct place links both go through it. Telemetry is always off; proxies go in a private temp file. Fast mode (`gosom_fast_mode`) skips the browser for searches with coordinates; other searches use browser mode.
 
 gosom is a pinned upstream, not a fork: `GOSOM_VERSION` in the Dockerfile is the only place its version is set. `scripts/check_gosom.sh` says when a new release is out; to take it, read the release notes, bump `GOSOM_VERSION`, run `scripts/install_gosom.sh`, the tests (`tests/test_gosom.py` covers the record format) and a small real search.
 
@@ -204,18 +200,18 @@ Open an issue on GitHub with:
 - **What you expected to happen**
 - **What actually happened** (full error message + stack trace if available)
 - **Steps to reproduce** — exact CLI command or API request
-- **Environment** — Python version, OS, Docker vs. native, scraping engine (gosom/cloak)
+- **Environment** — Python version, OS, Docker vs. native, search mode (browser/fast)
 - **Are you on a residential IP, datacenter VPS, or proxy?** — Google returns different responses to different IP types
 
 For scraping issues specifically, also include:
 - The query you're running
 - Whether the issue happens for all queries or specific ones
-- `bin/google-maps-scraper -version` (or the GOSOM_VERSION in the Dockerfile) and `python -m cloakbrowser info`
+- `bin/google-maps-scraper -version` (or the GOSOM_VERSION in the Dockerfile)
 
 ## Common Gotchas
 
-- **CloakBrowser needs a licence key on every launch** — a free key (one browser at a time) takes an email. Set `CLOAKBROWSER_LICENSE_KEY` wherever there's no terminal to ask (Docker, cron).
-- **gosom's fast mode needs coordinates** — it fetches results over HTTP around a point; without `geo_coordinates` use the default browser mode.
+- **gosom's fast mode needs coordinates** — it fetches results over HTTP around a point; searches without `geo_coordinates` run in browser mode.
+- **Running gosom outside Docker** — its browser mode downloads the Playwright driver and Chromium on first run. On distributions Playwright doesn't support, use Docker or fast mode.
 - **Datacenter IPs get different responses** from Google — fields may be incomplete on cloud servers. Use a residential proxy or VPN for full data.
 - **APScheduler runs in a background thread** — when adding scheduled jobs, the pipeline runs in a fresh asyncio loop via `asyncio.run()`. Don't try to share the FastAPI event loop.
 - **Frontend `data.js` is auto-generated** — don't edit it directly. Edit the source data files in `backend/data/` and regenerate.

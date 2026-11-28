@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Mapo is a Google Maps business data scraper with enrichment, detection, AI analysis, and multi-target output. Built on FastAPI and asyncio, with two scraping engines: gosom/google-maps-scraper (default, a pinned Go binary) and CloakBrowser (stealth Chromium). Supports web UI, REST API, CLI, webhooks, and cron scheduling.
+Mapo is a Google Maps business data scraper with enrichment, detection, AI analysis, and multi-target output. Built on FastAPI and asyncio; the scraping itself runs through gosom/google-maps-scraper, a pinned Go binary that drives Playwright Chromium. Supports web UI, REST API, CLI, webhooks, and cron scheduling.
 
 Derived from [omkarcloud/google-maps-scraper](https://github.com/omkarcloud/google-maps-scraper), rebuilt with a modular architecture.
 
@@ -12,8 +12,7 @@ Derived from [omkarcloud/google-maps-scraper](https://github.com/omkarcloud/goog
 # Set up venv (Python 3.15)
 uv venv venv --python 3.15 && source venv/bin/activate
 uv pip install -r requirements.txt
-scripts/install_gosom.sh          # default engine: gosom binary into ./bin/ (pinned in Dockerfile)
-python -m cloakbrowser login      # only for engine "cloak": free key by email
+scripts/install_gosom.sh          # gosom binary into ./bin/ (the version pinned in the Dockerfile)
 
 # Run web UI + API server (single port)
 python run.py
@@ -54,7 +53,7 @@ run.py                              # Entry point: CLI dispatch or FastAPI serve
 │   ├── cli.py                      # CLI interface (scrape/enrich subcommands)
 │   ├── server.py                   # FastAPI app, WebSocket progress, job mgmt
 │   ├── scrapers/
-│   │   ├── places.py               # Engine switch + CloakBrowser/HTTP hybrid scraper ("cloak")
+│   │   ├── places.py               # Entry point: hands every search to gosom.py
 │   │   ├── extract.py              # Parses APP_INITIALIZATION_STATE JSON
 │   │   ├── reviews.py              # Google Maps internal review API (parallel=40)
 │   │   ├── social.py               # Pluggable enrichment integration
@@ -120,9 +119,9 @@ WS   /api/v1/ws/{job_id}     — real-time progress updates
 
 1. Query submitted (UI / API / CLI / scheduler)
 2. Server splits into sub-tasks (per query or per city via state data)
-3. `places.scrape_places()` — engine "gosom" (default): `gosom.scrape_places()` runs the gosom binary and converts its JSON records (`gosom.to_place()`); engine "cloak": CloakBrowser scrolls results, then
-4. `places.scrape_place()` — parallel HTTP (x5) fetches individual pages
-5. `extract.extract_data()` — parses Google's APP_INITIALIZATION_STATE
+3. `places.scrape_places()` → `gosom.scrape_places()` runs the gosom binary (a search, or the given place links)
+4. gosom opens listings in parallel (`concurrency`), or fetches results over HTTP in fast mode
+5. `gosom.to_place()` converts each JSON record into mapo's place dict
 6. (Optional) `enrichment` — pluggable provider for emails/social
 7. (Optional) `detection` — tech stack, ad pixels, contact forms
 8. (Optional) `reviews` — Google's internal review API (x40 parallel)
@@ -131,19 +130,14 @@ WS   /api/v1/ws/{job_id}     — real-time progress updates
 
 ## Anti-Detection
 
-- gosom (default engine) with telemetry off (`DISABLE_TELEMETRY=1`); proxies passed in a private temp file
-- CloakBrowser (engine "cloak"): source-level Chromium fingerprint patches, humanized input, timezone/locale matched to the proxy
-- Proxy rotation (HTTP/HTTPS/SOCKS5) with geo-matching
-- Hardened selectors (aria-label/role-based, text-content fallbacks)
-- Behavioral mimicry (randomized delays, jittered timeouts)
-- User-agent rotation (12+ current browser UAs)
-- httpx with HTTP/2 (defeats TLS fingerprinting)
+- Residential proxies matter most; mapo passes them to gosom in a private temp file (never on the command line)
+- Fast mode (HTTP, no browser) for coordinate searches
+- gosom's telemetry is always off (`DISABLE_TELEMETRY=1`)
 
 ## Tech Stack
 
 - Python 3.15, FastAPI, uvicorn, Pydantic
 - gosom/google-maps-scraper (Go, MIT) as a pinned upstream: GOSOM_VERSION in the Dockerfile; `scripts/check_gosom.sh` reports new releases, `scripts/install_gosom.sh` installs the pinned one
-- CloakBrowser (stealth Chromium, Playwright API; licence key per launch, free key = one browser at a time)
 - httpx (HTTP/2), lxml, regex, APScheduler, rich
 - asyncio throughout, WebSocket for real-time progress
 - Frontend: vanilla HTML/CSS/JS (no build step, no Node.js)

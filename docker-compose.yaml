@@ -1,7 +1,6 @@
 services:
   # Default single-container deployment (SQLite, runs jobs in-process).
-  # The scraping engine is gosom (built into the image). For engine "cloak"
-  # (CloakBrowser) put CLOAKBROWSER_LICENSE_KEY in .env.
+  # Scraping runs through gosom/google-maps-scraper, built into the image.
   # Use this for local / hobbyist / single-machine setups:
   #
   #   docker compose up
@@ -14,7 +13,6 @@ services:
     volumes:
       - ./data:/app/data:z
       - ./mapo.yaml:/app/mapo.yaml:ro,z
-      - cloakbrowser:/app/cloakbrowser   # CloakBrowser's Chromium (engine "cloak")
     ports:
       - "8000:8000"
     env_file:
@@ -66,7 +64,6 @@ services:
     volumes:
       - ./data:/app/data:z
       - ./mapo.yaml:/app/mapo.yaml:ro,z
-      - cloakbrowser:/app/cloakbrowser   # CloakBrowser's Chromium (engine "cloak")
     ports:
       - "8000:8000"
     env_file:
@@ -85,11 +82,9 @@ services:
     volumes:
       - ./data:/app/data:z
       - ./mapo.yaml:/app/mapo.yaml:ro,z
-      - cloakbrowser:/app/cloakbrowser   # CloakBrowser's Chromium (engine "cloak")
     env_file:
       - .env
     command: ["python", "run.py", "worker"]
 
 volumes:
   pgdata:
-  cloakbrowser:

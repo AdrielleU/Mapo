@@ -15,7 +15,7 @@ Scrape Google Maps business data, enrich with contacts, score with AI, deduplica
 ## What you get
 
 ### Scraping
-- **Two scraping engines** — [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (default: fast, maintained, browser-free fast mode) and [CloakBrowser](https://github.com/CloakHQ/cloakbrowser) (stealth Chromium) for when Google blocks. Switch in one click.
+- **Scraping by [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper)** — a maintained open-source scraper (Go, Playwright Chromium), pinned and built into the image. Browser mode for full details, or a browser-free fast mode for searches with coordinates.
 - **80+ data fields per business** — name, contacts, hours, address, coordinates, photos, reviews, owner info, attributes, business status
 - **244 countries, 51 US states with cities, 4,011 business categories** — built in, no API needed
 - **Country/state expansion** — auto-generates per-city queries with randomization
@@ -295,7 +295,7 @@ Open **http://localhost:8000**.
 
 > **VPN on macOS:** NordVPN (or any full-tunnel VPN) running on macOS will route Docker traffic through the VPN automatically. If you connect/disconnect the VPN while Docker is running, restart Docker Desktop.
 >
-> **Engine "cloak":** CloakBrowser needs a licence key on every launch. Put `CLOAKBROWSER_LICENSE_KEY` in `.env` (a free key, one browser at a time, takes an email: `python -m cloakbrowser login`). The default engine, gosom, needs no key.
+> **Proxies:** for more than small searches, put residential proxies in `.env` (`MAPO_PROXY_URLS`). Google blocks datacenter IPs quickly.
 
 #### Local setup (without Docker)
 
@@ -304,7 +304,6 @@ uv venv venv --python 3.15
 source venv/bin/activate
 uv pip install -r requirements.txt
 scripts/install_gosom.sh          # gosom binary into ./bin/, the version pinned in the Dockerfile
-python -m cloakbrowser login      # only for engine "cloak"
 python run.py
 ```
 
@@ -921,7 +920,7 @@ run.py                          # Entry point: CLI or web server
 │   ├── webhooks.py             # Webhook delivery (Slack + generic)
 │   ├── scheduler.py            # APScheduler cron jobs
 │   ├── scrapers/
-│   │   ├── places.py           # Engine switch + CloakBrowser/HTTP scraper ("cloak")
+│   │   ├── places.py           # Entry point: hands every search to gosom.py
 │   │   ├── extract.py          # APP_INITIALIZATION_STATE parser
 │   │   ├── reviews.py          # Review API (40x parallel)
 │   │   ├── filters.py          # 8 filter criteria (rating, phone, closed, category, etc.)
@@ -943,9 +942,9 @@ run.py                          # Entry point: CLI or web server
 
 1. Query submitted via UI, API, CLI, or scheduler
 2. Server splits into sub-tasks (per query or per city/state)
-3. Engine "gosom" (default) runs gosom/google-maps-scraper and converts its results; engine "cloak" scrolls Google Maps in CloakBrowser,
-4. then fetches individual place pages over parallel HTTP (configurable concurrency)
-5. and parses Google's `APP_INITIALIZATION_STATE` for structured data
+3. gosom/google-maps-scraper searches Google Maps (or opens the given place links) with Playwright Chromium,
+4. opening listings in parallel (configurable concurrency),
+5. and mapo converts its records into mapo's place format
 6. Server-side filters applied (skip closed, min rating, etc.)
 7. Optional: enrichment, detection, reviews, AI scoring
 8. Results deduped, filtered, written to configured outputs
@@ -956,13 +955,9 @@ run.py                          # Entry point: CLI or web server
 
 ## Anti-Detection
 
-- **Two engines** — gosom (default) or CloakBrowser (source-level Chromium fingerprint patches, humanized mouse/keyboard, timezone and locale matched to the proxy). Switchable in Settings.
-- **Residential proxies** matter as much as the browser: no browser solves captchas, they only make them less likely.
-- **Proxy rotation** — HTTP/HTTPS/SOCKS5 with round-robin, random, or geo-match
-- **Hardened selectors** — aria-label/role-based with text-content fallbacks
-- **Behavioral mimicry** — configurable randomized delays and jittered timeouts
-- **User-agent rotation** — 12+ current browser user agents
-- **HTTP/2** — httpx with HTTP/2 support defeats TLS fingerprinting
+- **Residential proxies** are what matters most: Google answers datacenter IPs with captchas quickly. Proxies are passed to gosom (HTTP/HTTPS/SOCKS5).
+- **Fast mode** fetches results over HTTP without a browser, which draws less attention for coordinate searches.
+- **Telemetry off** — gosom reports usage to PostHog by default; mapo always disables it.
 - **Debug mode** — set headless=false in Settings to watch the browser live
 
 ---
@@ -1009,4 +1004,4 @@ If you choose to use this tool, consider:
 
 ## Acknowledgments
 
-Derived from [omkarcloud/google-maps-scraper](https://github.com/omkarcloud/google-maps-scraper), rebuilt with a modular architecture using FastAPI and asyncio. Scraping engines: [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (MIT) and [CloakBrowser](https://github.com/CloakHQ/cloakbrowser).
+Derived from [omkarcloud/google-maps-scraper](https://github.com/omkarcloud/google-maps-scraper), rebuilt with a modular architecture using FastAPI and asyncio. Scraping by [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (MIT).

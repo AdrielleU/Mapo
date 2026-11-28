@@ -29,10 +29,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "pydantic"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "playwright"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "cloakbrowser"
-        update-types: ["version-update:semver-major"]
       - dependency-name: "httpx"
         update-types: ["version-update:semver-major"]
 

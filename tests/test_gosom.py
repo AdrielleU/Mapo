@@ -1,4 +1,4 @@
-"""Tests for backend.scrapers.gosom (engine "gosom") and the engine switch.
+"""Tests for backend.scrapers.gosom, mapo's scraper, and its entry point in places.py.
 
 A fake gosom binary (a small Python script) stands in for the real one, so the
 subprocess handling is tested without the network.
@@ -59,7 +59,7 @@ RECORD = {
 def scraping(monkeypatch):
     """Default scraping settings for each test."""
     sc = config.scraping
-    for name, value in {"engine": "gosom", "gosom_fast_mode": False, "gosom_emails": False,
+    for name, value in {"gosom_fast_mode": False, "gosom_emails": False,
                         "headless": True, "concurrency": 5, "default_zoom": 14}.items():
         monkeypatch.setattr(sc, name, value)
     return sc
@@ -139,10 +139,12 @@ def test_build_command_options(scraping):
     assert "-proxies-file" not in cmd
 
 
-def test_fast_mode_needs_coordinates(scraping):
+def test_fast_mode_falls_back_to_browser(scraping):
+    """Fast mode needs coordinates; without them, and for place links, gosom uses the browser."""
     scraping.gosom_fast_mode = True
-    with pytest.raises(gosom.GosomError, match="coordinates"):
-        gosom.build_command({"query": "q", "max": 5, "lang": "en"}, "g", "q", "r")
+    assert "-fast-mode" not in gosom.build_command({"query": "q", "max": 5, "lang": "en"}, "g", "q", "r")
+    links = {"query": "Links", "max": 5, "lang": "en", "geo_coordinates": "1,2", "links": ["https://maps.example/p"]}
+    assert "-fast-mode" not in gosom.build_command(links, "g", "q", "r")
 
 
 def test_run_env_disables_telemetry(monkeypatch):
@@ -235,7 +237,7 @@ async def test_proxies_go_in_a_private_file(scraping, monkeypatch, tmp_path):
     assert not any("secret" in a for a in args)  # credentials never on the command line
 
 
-async def test_engine_switch_uses_gosom(scraping, monkeypatch):
+async def test_places_entry_point_uses_gosom(scraping, monkeypatch):
     called = {}
 
     async def fake(data, progress_cb=None):
@@ -247,16 +249,13 @@ async def test_engine_switch_uses_gosom(scraping, monkeypatch):
     assert called["data"]["query"] == "q"
 
 
-async def test_direct_links_use_cloak(scraping, monkeypatch):
-    """Direct place links skip gosom and go through the browser path."""
-    launched = {}
-
-    async def fake_launch(proxy_url):
-        launched["proxy"] = proxy_url
-        raise RuntimeError("stop after launch")
-
-    monkeypatch.setattr(places, "_launch_cloak", fake_launch)
-    with pytest.raises(RuntimeError, match="stop after launch"):
-        await places.scrape_places({"query": "q", "max": 5, "lang": "en", "geo_coordinates": None,
-                                    "zoom": 14, "links": ["https://maps.example/place"]})
-    assert "proxy" in launched
+async def test_direct_links_go_to_gosom(scraping, monkeypatch, tmp_path):
+    """Place links become gosom's input lines; the limit is the number of links."""
+    links = ["https://www.google.com/maps/place/A/data=1", " https://www.google.com/maps/place/B/data=2 "]
+    records = [dict(RECORD, place_id=f"L{i}") for i in range(3)]
+    monkeypatch.setenv("MAPO_GOSOM_BIN", _fake_gosom(tmp_path, records))
+    result = await places.scrape_places({"query": "Links", "max": 100, "lang": "en",
+                                         "geo_coordinates": None, "zoom": 14, "links": links})
+    seen = json.loads((tmp_path / "seen.json").read_text())
+    assert seen["query"] == "https://www.google.com/maps/place/A/data=1\nhttps://www.google.com/maps/place/B/data=2\n"
+    assert [p["place_id"] for p in result["places"]] == ["L0", "L1"]

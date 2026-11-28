@@ -109,37 +109,21 @@ class AIConfig:
         )
 
 
-ENGINES = ("gosom", "cloak")
-
-
-def _engine(value) -> str:
-    """A valid engine name; anything else (incl. the old camoufox/patchright
-    `browser` values, which no longer exist) falls back to the default."""
-    return value if value in ENGINES else "gosom"
-
-
 @dataclass
 class ScrapingConfig:
-    engine: str = "gosom"       # gosom (gosom/google-maps-scraper) or cloak (CloakBrowser)
-    gosom_fast_mode: bool = False  # gosom: search results over HTTP, no browser (needs coordinates)
-    gosom_emails: bool = False     # gosom: visit business websites for emails
-    concurrency: int = 5        # parallel HTTP requests for place pages
-    min_delay: float = 0.5      # minimum human-like delay (seconds)
-    max_delay: float = 2.0      # maximum human-like delay (seconds)
-    scroll_timeout: int = 40    # seconds before declaring scroll stuck
-    headless: bool = True       # false to show browser window (debug)
+    # Scraping runs through gosom/google-maps-scraper (backend/scrapers/gosom.py).
+    gosom_fast_mode: bool = False  # results over HTTP, no browser; searches without coordinates use the browser
+    gosom_emails: bool = False     # visit business websites for emails
+    concurrency: int = 5        # listings scraped in parallel (gosom -c)
+    headless: bool = True       # false to show the browser window (debug)
     default_zoom: float = 14    # default map zoom level (1-21)
 
     @classmethod
     def from_dict(cls, d: dict) -> "ScrapingConfig":
         return cls(
-            engine=_engine(d.get("engine")),
             gosom_fast_mode=bool(d.get("gosom_fast_mode", False)),
             gosom_emails=bool(d.get("gosom_emails", False)),
             concurrency=d.get("concurrency", 5),
-            min_delay=d.get("min_delay", 0.5),
-            max_delay=d.get("max_delay", 2.0),
-            scroll_timeout=d.get("scroll_timeout", 40),
             headless=d.get("headless", True),
             default_zoom=d.get("default_zoom", 14),
         )
@@ -226,12 +210,6 @@ def _apply_env_overrides(cfg: MapoConfig) -> MapoConfig:
     # Scraping
     if os.environ.get("MAPO_SCRAPING_CONCURRENCY"):
         cfg.scraping.concurrency = int(os.environ["MAPO_SCRAPING_CONCURRENCY"])
-    if os.environ.get("MAPO_SCRAPING_MIN_DELAY"):
-        cfg.scraping.min_delay = float(os.environ["MAPO_SCRAPING_MIN_DELAY"])
-    if os.environ.get("MAPO_SCRAPING_MAX_DELAY"):
-        cfg.scraping.max_delay = float(os.environ["MAPO_SCRAPING_MAX_DELAY"])
-    if os.environ.get("MAPO_SCRAPING_SCROLL_TIMEOUT"):
-        cfg.scraping.scroll_timeout = int(os.environ["MAPO_SCRAPING_SCROLL_TIMEOUT"])
     if os.environ.get("MAPO_SCRAPING_HEADLESS") in ("false", "0", "no"):
         cfg.scraping.headless = False
 
@@ -316,20 +294,12 @@ def _apply_ui_settings(cfg: MapoConfig, ui: dict) -> MapoConfig:
 
     # Scraping
     s = ui.get("scraping", {})
-    if s.get("engine"):
-        cfg.scraping.engine = _engine(s["engine"])
     if "gosom_fast_mode" in s:
         cfg.scraping.gosom_fast_mode = bool(s["gosom_fast_mode"])
     if "gosom_emails" in s:
         cfg.scraping.gosom_emails = bool(s["gosom_emails"])
     if "concurrency" in s:
         cfg.scraping.concurrency = int(s["concurrency"])
-    if "min_delay" in s:
-        cfg.scraping.min_delay = float(s["min_delay"])
-    if "max_delay" in s:
-        cfg.scraping.max_delay = float(s["max_delay"])
-    if "scroll_timeout" in s:
-        cfg.scraping.scroll_timeout = int(s["scroll_timeout"])
     if "headless" in s:
         cfg.scraping.headless = bool(s["headless"])
 

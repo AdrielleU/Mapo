@@ -1,8 +1,10 @@
 """
-Google Maps engine "gosom": runs gosom/google-maps-scraper as a subprocess.
+Mapo's Google Maps scraper: runs gosom/google-maps-scraper as a subprocess.
 
 gosom (https://github.com/gosom/google-maps-scraper, MIT) is a Go binary that
-scrolls Google Maps search results and opens each listing. Mapo tracks it as a
+drives Chromium with Playwright: it scrolls Google Maps search results and opens
+each listing (or, in fast mode, fetches results over HTTP). It also takes
+Google Maps place links as input, for mapo's direct-links tasks. Mapo tracks it as a
 pinned upstream: GOSOM_VERSION in the Dockerfile is the one version in use
 (scripts/install_gosom.sh installs it locally, scripts/check_gosom.sh reports a
 newer release). This module turns a mapo query into gosom CLI flags, reads its
@@ -53,14 +55,19 @@ def find_binary() -> str:
     if found:
         return found
     raise GosomError(
-        f"{BINARY_NAME} not found. Run scripts/install_gosom.sh, set MAPO_GOSOM_BIN, "
-        'or use scraping.engine: "cloak".'
+        f"{BINARY_NAME} not found. Run scripts/install_gosom.sh or set MAPO_GOSOM_BIN."
     )
 
 
 def depth_for(max_results: int) -> int:
     """Scroll depth for gosom's -depth flag, enough for max_results listings."""
     return max(1, min(MAX_DEPTH, math.ceil(max_results / RESULTS_PER_SCROLL)))
+
+
+def use_fast_mode(data: dict) -> bool:
+    """Fast mode (no browser) when enabled and possible: it searches around
+    coordinates, so searches without them, and place links, use browser mode."""
+    return bool(config.scraping.gosom_fast_mode and data.get("geo_coordinates") and not data.get("links"))
 
 
 def build_command(data: dict, binary: str, queries_file: str, results_file: str,
@@ -82,9 +89,7 @@ def build_command(data: dict, binary: str, queries_file: str, results_file: str,
         cmd += ["-geo", str(geo).replace(" ", "")]
         zoom = data.get("zoom") or sc.default_zoom
         cmd += ["-zoom", str(int(round(float(zoom))))]
-    if sc.gosom_fast_mode:
-        if not geo:
-            raise GosomError("gosom fast mode needs coordinates (geo_coordinates) for the search")
+    if use_fast_mode(data):
         cmd.append("-fast-mode")
         if data.get("radius_meters"):
             cmd += ["-radius", str(float(data["radius_meters"]))]
@@ -231,9 +236,10 @@ def read_results(path: str) -> list[dict]:
 
 
 async def scrape_places(data: dict, progress_cb=None) -> dict:
-    """Run gosom for one query. Same contract as places.scrape_places."""
+    """Run gosom for one query, or for a list of place links (data["links"])."""
     query = data["query"]
-    max_results = int(data["max"])
+    links = [link.strip() for link in data.get("links") or [] if link and link.strip()]
+    max_results = len(links) if links else int(data["max"])
     start = time()
     binary = find_binary()
 
@@ -241,7 +247,8 @@ async def scrape_places(data: dict, progress_cb=None) -> dict:
         queries_file = os.path.join(tmp, "queries.txt")
         results_file = os.path.join(tmp, "results.jsonl")
         with open(queries_file, "w", encoding="utf-8") as f:
-            f.write(query.replace("\n", " ").strip() + "\n")
+            lines = links or [query.replace("\n", " ").strip()]
+            f.write("\n".join(lines) + "\n")
         proxies_file = None
         if proxy_manager.enabled:
             proxies_file = os.path.join(tmp, "proxies.txt")

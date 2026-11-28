@@ -20,13 +20,10 @@
 
 # --- Scraping Tuning ---
 # scraping:
-#   engine: gosom             # gosom (gosom/google-maps-scraper, default) or cloak (CloakBrowser)
-#   gosom_fast_mode: false    # gosom: results over HTTP, no browser; needs coordinates
-#   gosom_emails: false       # gosom: visit business websites for emails
-#   concurrency: 5            # gosom: parallel listings; cloak: parallel HTTP requests (1-20)
-#   min_delay: 0.5            # minimum delay between actions (seconds)
-#   max_delay: 2.0            # maximum delay between actions (seconds)
-#   scroll_timeout: 40        # seconds before declaring scroll stuck
+# Scraping runs through gosom/google-maps-scraper (Playwright Chromium).
+#   gosom_fast_mode: false    # results over HTTP, no browser; only for searches with coordinates
+#   gosom_emails: false       # visit business websites for emails (slower)
+#   concurrency: 5            # listings scraped in parallel (1-20)
 #   headless: true            # false = show browser window (debug mode)
 #   default_zoom: 14          # default map zoom level (1-21)
 

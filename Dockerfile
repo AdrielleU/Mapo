@@ -25,7 +25,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Chromium libraries, for gosom's Chromium and CloakBrowser (also Chromium)
+# Chromium libraries for gosom's Playwright Chromium
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libcups2 \
     libdrm2 libdbus-1-3 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
@@ -41,10 +41,6 @@ COPY --from=gosom /opt/ms-playwright-go /opt/ms-playwright-go
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers \
     PLAYWRIGHT_DRIVER_PATH=/opt/ms-playwright-go \
     DISABLE_TELEMETRY=1
-
-# CloakBrowser downloads its Chromium on first launch, which needs a licence key
-# (CLOAKBROWSER_LICENSE_KEY). Keep the download in a volume: see docker-compose.yaml.
-ENV CLOAKBROWSER_CACHE_DIR=/app/cloakbrowser
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
