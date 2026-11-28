@@ -20,10 +20,14 @@ import asyncio
 import json
 import math
 import os
+import re
 import shutil
 import tempfile
+import urllib.parse
 from pathlib import Path
 from time import time
+
+import httpx
 
 from backend.config import config
 from backend.proxy import proxy_manager
@@ -42,6 +46,70 @@ INACTIVITY = "2m"
 
 class GosomError(RuntimeError):
     """The gosom binary is missing, failed, or produced unreadable output."""
+
+
+class GoogleBlockedError(GosomError):
+    """Google answered with its block page (captcha / "unusual traffic")."""
+
+    def __init__(self, query: str, url: str, proxy: str | None, evidence: str):
+        self.query = query
+        self.url = url
+        self.proxy = proxy
+        self.evidence = evidence
+        where = f"proxy {proxy}" if proxy else "this server's IP (no proxy)"
+        super().__init__(f"Google is blocking searches from {where} (captcha page): {evidence}")
+
+
+# ---------------------------------------------------------------------------
+# Block detection
+#
+# gosom has no captcha handling: when Google blocks it, a search just comes back
+# empty. So for an empty search mapo looks for block signs in gosom's log, then
+# asks Google the same search once over HTTP through the same proxy.
+# ---------------------------------------------------------------------------
+
+BLOCK_LOG = re.compile(r"/sorry/|unusual traffic|captcha|too many requests|\b429\b", re.IGNORECASE)
+
+
+def mask_proxy(url: str | None) -> str | None:
+    """Proxy URL without its password, for messages."""
+    if not url:
+        return None
+    parts = urllib.parse.urlsplit(url)
+    if parts.password:
+        host = parts.hostname + (f":{parts.port}" if parts.port else "")
+        return urllib.parse.urlunsplit(parts._replace(netloc=f"{parts.username}:***@{host}"))
+    return url
+
+
+def search_url(query: str, lang: str | None = None) -> str:
+    return f"https://www.google.com/maps/search/{urllib.parse.quote(query)}?hl={lang or 'en'}"
+
+
+def block_in_log(log: str) -> str | None:
+    """The first gosom log line that shows a Google block, if any."""
+    for line in log.splitlines():
+        if BLOCK_LOG.search(line):
+            return line.strip()[:300]
+    return None
+
+
+async def probe_block(url: str, proxy_url: str | None = None) -> str | None:
+    """Ask Google once over HTTP; a description of the block, or None if not blocked."""
+    try:
+        async with httpx.AsyncClient(proxy=proxy_url, timeout=15, follow_redirects=False,
+                                     headers={"User-Agent": "Mozilla/5.0"}) as client:
+            resp = await client.get(url)
+    except httpx.HTTPError:
+        return None  # can't tell; don't report a block we didn't see
+    location = resp.headers.get("location", "")
+    if resp.status_code == 429:
+        return "HTTP 429 from Google"
+    if "/sorry/" in location:
+        return "redirected to Google's /sorry/ captcha page"
+    if "unusual traffic" in resp.text.lower():
+        return "Google's 'unusual traffic' page"
+    return None
 
 
 def find_binary() -> str:
@@ -289,6 +357,14 @@ async def scrape_places(data: dict, progress_cb=None) -> dict:
             raise
         stderr = (await stderr_task).decode(errors="replace")
         records = read_results(results_file)
+
+    if not records and not links:
+        # Empty search: Google may be blocking us. Check the log, then ask Google.
+        proxy = config.proxy.urls[0] if proxy_manager.enabled and config.proxy.urls else None
+        url = search_url(query, data.get("lang"))
+        evidence = block_in_log(stderr) or await probe_block(url, proxy)
+        if evidence:
+            raise GoogleBlockedError(query, url, mask_proxy(proxy), evidence)
 
     if proc.returncode not in (0, -15) and not records:
         tail = "\n".join(stderr.strip().splitlines()[-5:])

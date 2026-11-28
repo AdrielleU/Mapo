@@ -133,6 +133,7 @@ WS   /api/v1/ws/{job_id}     — real-time progress updates
 - Residential proxies matter most; mapo passes them to gosom in a private temp file (never on the command line)
 - Fast mode (HTTP, no browser) for coordinate searches
 - gosom's telemetry is always off (`DISABLE_TELEMETRY=1`)
+- Captcha/block detection: an empty search → `gosom.block_in_log()` then `gosom.probe_block()` (one HTTP request through the same proxy) → `GoogleBlockedError` → `server._notify_blocked()` alerts the error webhooks and fires `task.blocked`, then the normal retry-with-backoff runs
 
 ## Tech Stack
 

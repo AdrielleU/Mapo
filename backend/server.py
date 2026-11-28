@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse, FileResponse, StreamingResponse, Red
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend.scrapers.gosom import GoogleBlockedError
 from backend.scrapers.places import scrape_places
 from backend.scrapers.reviews import scrape_reviews
 from backend.scrapers.social import (
@@ -706,6 +707,44 @@ def _fire_webhook(job_id: str, event_type: str, result_count: int,
         print(f"[Mapo] Webhook failed: {e}")
 
 
+async def _notify_blocked(job_id: str, params: dict, exc: GoogleBlockedError,
+                          attempt: int, max_retries: int, retry_delay: int) -> None:
+    """Google showed its captcha page: tell people right away, before the retries run.
+
+    Goes to the job's error webhook and the global error webhook from Settings
+    (Slack, Discord, ntfy, Pushover or any URL), fires a "task.blocked" event to
+    the job and global webhooks, and shows it in the job's live progress.
+    """
+    if attempt < max_retries:
+        wait = retry_delay * (attempt + 1)
+        next_step = (f"Mapo retries in {wait}s (attempt {attempt + 2} of {max_retries + 1}). "
+                     "Before then: switch to another (residential) proxy in Settings, or let the IP cool down.")
+    else:
+        next_step = "No retries left: the job stops. Change the proxy, then run it again."
+    message = (f"Google is showing its captcha page to Mapo.\n"
+               f"Query: {exc.query[:100]}\nProxy: {exc.proxy or 'none (server IP)'}\n"
+               f"Seen: {exc.evidence[:160]}\n{next_step}")
+    extra = {"job_id": job_id[:8], "attempt": attempt + 1, "proxy": exc.proxy or "none",
+             "blocked_url": exc.url}
+
+    urls = []
+    for url in (params.get("error_webhook_url", ""),
+                _load_ui_settings().get("webhooks", {}).get("error_url", "")):
+        if url and url not in urls:
+            urls.append(url)
+    for url in urls:
+        await send_notification_async(url=url, title="Mapo: Google captcha / block",
+                                      message=message, level="warning", extra=extra)
+
+    job = _jobs.get(job_id)
+    if job is not None:
+        job["error"] = f"Google captcha/block: {next_step}"
+        job["updated_at"] = time.time()
+    _fire_webhook(job_id, "task.blocked", len((job or {}).get("results", [])))
+    await _broadcast(job_id, {"type": "blocked", "message": message, "query": exc.query,
+                              "proxy": exc.proxy, "blocked_url": exc.url})
+
+
 async def _send_job_webhook_async(url: str, headers: dict, event_type: str, payload: dict):
     """Async webhook delivery — runs as a background task."""
     body = {"event": event_type, "data": payload}
@@ -835,7 +874,11 @@ async def _run_pipeline_attempt(job_id: str, params: dict,
                 "links": st.get("links"),
             }
 
-            places_obj = await scrape_places(place_data)
+            try:
+                places_obj = await scrape_places(place_data)
+            except GoogleBlockedError as exc:
+                await _notify_blocked(job_id, params, exc, attempt, max_retries, retry_delay)
+                raise  # the normal retry-with-backoff takes it from here
 
             if places_obj is not None:
                 places = places_obj.get("places", [])

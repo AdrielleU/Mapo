@@ -958,6 +958,7 @@ run.py                          # Entry point: CLI or web server
 - **Residential proxies** are what matters most: Google answers datacenter IPs with captchas quickly. Proxies are passed to gosom (HTTP/HTTPS/SOCKS5).
 - **Fast mode** fetches results over HTTP without a browser, which draws less attention for coordinate searches.
 - **Telemetry off** — gosom reports usage to PostHog by default; mapo always disables it.
+- **Captcha alerts** — gosom doesn't notice when Google blocks it (a blocked search just comes back empty). For an empty search, mapo checks gosom's log for Google's captcha page and asks Google the same search once through the same proxy. If Google is blocking, mapo alerts right away (the job's error webhook and the error webhook in Settings: Slack, Discord, ntfy, Pushover or any URL; plus a `task.blocked` webhook event and the job's live progress), then retries with backoff. Use the retry wait to switch proxies. The captcha itself can't be solved by hand: the scraper's browser runs headless in the container, and Google's pass for a solved captcha only covers the browser that solved it.
 - **Debug mode** — set headless=false in Settings to watch the browser live
 
 ---

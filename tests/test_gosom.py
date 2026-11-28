@@ -179,7 +179,7 @@ def test_read_results_fast_mode_batches(tmp_path):
     assert [r["title"] for r in gosom.read_results(str(f))] == ["A", "B", "C"]
 
 
-def _fake_gosom(tmp_path, records, exit_code=0):
+def _fake_gosom(tmp_path, records, exit_code=0, stderr="fake gosom done"):
     """A stand-in gosom binary: writes records to -results, notes its env and args."""
     script = tmp_path / "fake-gosom"
     script.write_text(textwrap.dedent(f"""\
@@ -193,7 +193,7 @@ def _fake_gosom(tmp_path, records, exit_code=0):
         with open(out, "w") as f:
             for rec in {records!r}:
                 f.write(json.dumps(rec) + "\\n")
-        sys.stderr.write("fake gosom done\\n")
+        sys.stderr.write({stderr!r} + "\\n")
         sys.exit({exit_code})
         """))
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
@@ -259,3 +259,106 @@ async def test_direct_links_go_to_gosom(scraping, monkeypatch, tmp_path):
     seen = json.loads((tmp_path / "seen.json").read_text())
     assert seen["query"] == "https://www.google.com/maps/place/A/data=1\nhttps://www.google.com/maps/place/B/data=2\n"
     assert [p["place_id"] for p in result["places"]] == ["L0", "L1"]
+
+
+# ---------------------------------------------------------------------------
+# Google block (captcha) detection
+# ---------------------------------------------------------------------------
+
+SORRY_LOG = '{"level":"error","url":"https://www.google.com/sorry/index?continue=https://www.google.com/maps"}'
+
+
+def test_block_in_log():
+    assert "sorry" in gosom.block_in_log("starting\n" + SORRY_LOG + "\ndone")
+    assert gosom.block_in_log('{"message":"Our systems have detected unusual traffic"}')
+    assert gosom.block_in_log('{"status":429}')
+    assert gosom.block_in_log("scrapemate exited\nfound 0 results") is None
+
+
+def test_mask_proxy():
+    assert gosom.mask_proxy("http://user:secret@proxy.example:8080") == "http://user:***@proxy.example:8080"
+    assert gosom.mask_proxy("socks5://proxy.example:1080") == "socks5://proxy.example:1080"
+    assert gosom.mask_proxy(None) is None
+
+
+async def test_empty_search_with_block_in_log_raises(scraping, monkeypatch, tmp_path):
+    monkeypatch.setenv("MAPO_GOSOM_BIN", _fake_gosom(tmp_path, [], stderr=SORRY_LOG))
+
+    async def no_probe(url, proxy=None):
+        raise AssertionError("the log already shows the block; no probe needed")
+
+    monkeypatch.setattr(gosom, "probe_block", no_probe)
+    with pytest.raises(gosom.GoogleBlockedError) as err:
+        await gosom.scrape_places({"query": "dentist in Mesa", "max": 5, "lang": "en"})
+    assert err.value.query == "dentist in Mesa"
+    assert err.value.proxy is None and "no proxy" in str(err.value)
+    assert err.value.url.startswith("https://www.google.com/maps/search/dentist%20in%20Mesa")
+
+
+async def test_empty_search_probe_finds_block(scraping, monkeypatch, tmp_path):
+    monkeypatch.setattr(gosom.proxy_manager, "_proxies", ["http://u:secret@proxy:8080"])
+    monkeypatch.setattr(config.proxy, "urls", ["http://u:secret@proxy:8080"])
+    monkeypatch.setenv("MAPO_GOSOM_BIN", _fake_gosom(tmp_path, []))
+    seen = {}
+
+    async def probe(url, proxy=None):
+        seen["proxy"] = proxy
+        return "redirected to Google's /sorry/ captcha page"
+
+    monkeypatch.setattr(gosom, "probe_block", probe)
+    with pytest.raises(gosom.GoogleBlockedError) as err:
+        await gosom.scrape_places({"query": "q", "max": 5, "lang": "en"})
+    assert seen["proxy"] == "http://u:secret@proxy:8080"  # probed through the same proxy
+    assert err.value.proxy == "http://u:***@proxy:8080"   # but never shown with its password
+    assert "secret" not in str(err.value)
+
+
+async def test_empty_search_not_blocked_is_just_empty(scraping, monkeypatch, tmp_path):
+    monkeypatch.setenv("MAPO_GOSOM_BIN", _fake_gosom(tmp_path, []))
+
+    async def probe(url, proxy=None):
+        return None
+
+    monkeypatch.setattr(gosom, "probe_block", probe)
+    assert (await gosom.scrape_places({"query": "q", "max": 5, "lang": "en"}))["places"] == []
+
+
+async def test_results_mean_not_blocked(scraping, monkeypatch, tmp_path):
+    """A block sign in the log doesn't matter when the search returned results."""
+    monkeypatch.setenv("MAPO_GOSOM_BIN", _fake_gosom(tmp_path, [RECORD], stderr=SORRY_LOG))
+    result = await gosom.scrape_places({"query": "q", "max": 5, "lang": "en"})
+    assert len(result["places"]) == 1
+
+
+@pytest.mark.parametrize("status, headers, body, expected", [
+    (302, {"location": "https://www.google.com/sorry/index?continue=x"}, "", "/sorry/"),
+    (429, {}, "", "429"),
+    (200, {}, "<html>Our systems have detected unusual traffic</html>", "unusual traffic"),
+    (200, {}, "<html>maps</html>", None),
+])
+async def test_probe_block(monkeypatch, status, headers, body, expected):
+    real_client = gosom.httpx.AsyncClient
+
+    def client(**kwargs):
+        kwargs.pop("proxy", None)
+        transport = gosom.httpx.MockTransport(lambda req: gosom.httpx.Response(status, headers=headers, text=body))
+        return real_client(transport=transport, **kwargs)
+
+    monkeypatch.setattr(gosom.httpx, "AsyncClient", client)
+    result = await gosom.probe_block("https://www.google.com/maps/search/q")
+    assert (result is None) if expected is None else (expected in result)
+
+
+async def test_probe_network_error_is_not_a_block(monkeypatch):
+    real_client = gosom.httpx.AsyncClient
+
+    def client(**kwargs):
+        kwargs.pop("proxy", None)
+
+        def fail(req):
+            raise gosom.httpx.ConnectError("no route", request=req)
+
+        return real_client(transport=gosom.httpx.MockTransport(fail), **kwargs)
+
+    monkeypatch.setattr(gosom.httpx, "AsyncClient", client)
+    assert await gosom.probe_block("https://www.google.com/maps/search/q") is None
